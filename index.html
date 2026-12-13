@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <title>For Antara</title>
+  <meta name="claude:search"
+    content="A surprise page with a button reveal and background music. Thousands of small crystals drift, gather into a rotating sphere on the beat of the song, and at a chosen moment assemble into a photo. The name ANTARA glows at the bottom, also made of crystals. Similar to a particle music visualizer.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <style>
+    :root {
+      box-sizing: border-box;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px)
+    }
+
+    html,
+    body {
+      height: 100%;
+      margin: 0;
+      background: #05060f;
+      color: #e9f3ff;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      overflow: hidden
+    }
+
+    canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%
+    }
+
+    .screen {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      text-align: center;
+      padding: 24px;
+      background: radial-gradient(circle at 50% 40%, #12163a, #05060f 70%);
+      transition: opacity 1.2s;
+      z-index: 5
+    }
+
+    .screen.hide {
+      opacity: 0;
+      pointer-events: none
+    }
+
+    h1 {
+      font-weight: 300;
+      letter-spacing: .3em;
+      margin: 0;
+      font-size: clamp(22px, 5vw, 38px)
+    }
+
+    p {
+      margin: 0;
+      opacity: .75;
+      max-width: 420px;
+      line-height: 1.6
+    }
+
+    button.main {
+      background: linear-gradient(135deg, #7fe9ff, #c28bff);
+      color: #0a0b1c;
+      border: 0;
+      border-radius: 40px;
+      padding: 14px 34px;
+      font-size: 17px;
+      letter-spacing: .08em;
+      cursor: pointer;
+      box-shadow: 0 0 30px #7fe9ff66
+    }
+
+    button.main:active {
+      transform: scale(.97)
+    }
+  </style>
+</head>
+
+<body>
+  <canvas id="c"></canvas>
+
+  <div class="screen" id="s1">
+    <h1>&#10022; FOR YOU &#10022;</h1>
+    <button class="main" id="b1">Open this</button>
+  </div>
+  <div class="screen hide" id="s2">
+    <h1>ANTARA</h1>
+    <p>Ek chhota sa surprise tumhare liye. Sound on rakhna &#10024;</p>
+    <button class="main" id="b2">Surprise for you</button>
+  </div>
+
+  <script>
+    // ===== settings =====
+    const SONG_SRC = 'song.mp3', IMG_SRC = 'antara.jpg';
+    const SPHERE_AT = 4;      // song ke kitne second par sphere banna shuru ho
+    const IMG_AT = 26;        // song ke is second par photo poori dikhni chahiye ("dilruba dilnishi")
+    const MORPH_LEAD = 2.8;   // photo banne ki process itne second pehle shuru hoti hai
+    const BEATS = [0.07, 0.67, 1.18, 1.7, 2.21, 2.72, 3.23, 3.74, 4.25, 4.76, 5.27, 5.76, 6.27, 6.78, 7.29, 7.8, 8.31, 8.82, 9.33, 9.85, 10.36, 10.87, 11.35, 11.87, 12.38, 12.89, 13.4, 13.91, 14.42, 14.93, 15.44, 15.95, 16.44, 16.95, 17.46, 17.97, 18.48, 18.99, 19.5, 20.02, 20.5, 21.04, 21.52, 22.04, 22.55, 23.06, 23.57, 24.06, 24.57, 25.1, 25.61, 26.12, 26.61, 27.14, 27.63, 28.14, 28.65, 29.16, 29.68, 30.19, 30.7, 31.21, 31.72, 32.21, 32.72, 33.23, 33.74, 34.25, 34.74, 35.25, 35.76, 36.27, 36.78, 37.29, 37.8, 38.31, 38.82, 39.33, 39.85, 40.33, 40.84, 41.35, 41.87, 42.38, 42.89, 43.4, 43.91, 44.42, 44.93, 45.42];  // song ke beat times (seconds)
+
+    const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+    let W, H, dpr = Math.min(devicePixelRatio || 1, 1.5), N = innerWidth < 700 ? 5500 : 16000;
+    const NMC = innerWidth < 700 ? 900 : 2200;
+    let img = null, hasImg = false, phase = -1, phaseStart = 0, ang = 0, imgMode = false, imgT = 0, pulse = 0, pS = 0, lastT = 0, fAcc = 0, fN = 0, act = N, started = false;
+    function rs() { W = cv.width = innerWidth * dpr; H = cv.height = innerHeight * dpr; }
+    rs(); addEventListener('resize', () => { rs(); buildImage(); buildName(); });
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    const sm = x => { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); };
+
+    // ===== crystals =====
+    const P = [];
+    const HC = [0, 1, 2, 3, 4, 5, 6, 7].map(i => 'hsla(' + (180 + i * 15) + ',80%,58%,.38)');
+    for (let i = 0; i < N; i++)P.push({
+      x: rnd(0, W), y: rnd(0, H), vx: 0, vy: 0, s: rnd(1.3, 2.8) * dpr, a: rnd(0, 6.28), ph: rnd(0, 6.28), sp: rnd(.2, .9),
+      hue: rnd(180, 300), dl: rnd(0, 1.2), nm: i >= N - NMC, nx: 0, ny: 0, ix: 0, iy: 0, col: '#fff'
+    });
+    const SPH = P.map((_, i) => { const k = (i + .5) / N, p = Math.acos(1 - 2 * k), t = Math.PI * (1 + Math.sqrt(5)) * i; return [Math.cos(t) * Math.sin(p), Math.cos(p), Math.sin(t) * Math.sin(p)]; });
+
+    // ===== photo -> crystal positions =====
+    function buildImage() {
+      if (!img || !img.width) return;
+      const oc = document.createElement('canvas'), ox = oc.getContext('2d');
+      const CS = 2 * dpr, maxW = W * .88, maxH = H * .7, sc = Math.min(maxW / img.width, maxH / img.height);
+      const gw = Math.max(8, Math.round(img.width * sc / CS)), gh = Math.max(8, Math.round(img.height * sc / CS));
+      oc.width = gw; oc.height = gh; ox.imageSmoothingQuality = 'high'; ox.drawImage(img, 0, 0, gw, gh);
+      let d; try { d = ox.getImageData(0, 0, gw, gh).data; } catch (e) { hasImg = false; return; }
+      const n = gw * gh, L = new Float32Array(n), hist = new Uint32Array(256);
+      for (let i = 0; i < n; i++) { const v = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11; L[i] = v; hist[v | 0]++; }
+      let acc = 0, lo = 0, hi = 255;
+      for (let k = 0; k < 256; k++) { acc += hist[k]; if (acc > n * .03) { lo = k; break; } }
+      acc = 0; for (let k = 255; k >= 0; k--) { acc += hist[k]; if (acc > n * .03) { hi = k; break; } }
+      if (hi - lo < 20) { lo = 0; hi = 255; }
+      const cum = new Float64Array(n); let tot = 0;
+      for (let i = 0; i < n; i++) { const l = Math.min(1, Math.max(0, (L[i] - lo) / (hi - lo))); tot += Math.pow(l, 1.5) + .015; cum[i] = tot; }
+      const pw = gw * CS, ph = gh * CS, ox0 = (W - pw) / 2, oy0 = H * .03 + (maxH - ph) / 2 + H * .02;
+      const ps = P.filter(p => !p.nm);
+      for (let i = ps.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = ps[i]; ps[i] = ps[j]; ps[j] = t; }
+      const M = ps.length; let c = 0;
+      for (let k = 0; k < M; k++) {
+        const u = (k + Math.random()) / M * tot; while (c < n - 1 && cum[c] < u) c++;
+        const p = ps[k], x = c % gw, y = (c / gw) | 0, o = c * 4;
+        p.ix = ox0 + x * CS + rnd(-.5, .5) * CS; p.iy = oy0 + y * CS + rnd(-.5, .5) * CS;
+        p.col = 'rgb(' + ((d[o] * .92) | 0) + ',' + ((d[o + 1] * .92) | 0) + ',' + ((d[o + 2] * .92) | 0) + ')';
+      }
+      hasImg = true;
+    }
+    function loadImg(src) { const im = new Image(); im.onload = () => { img = im; buildImage(); }; im.onerror = () => { }; im.src = src; }
+    loadImg(IMG_SRC);
+
+    // agar antara.jpg na mile to ye heart dikhega
+    function fallbackImage() {
+      const oc = document.createElement('canvas'); oc.width = oc.height = 300; const x = oc.getContext('2d');
+      const g = x.createRadialGradient(150, 140, 10, 150, 150, 150); g.addColorStop(0, '#fff'); g.addColorStop(.5, '#ff7ac8'); g.addColorStop(1, '#000');
+      x.fillStyle = '#000'; x.fillRect(0, 0, 300, 300); x.fillStyle = g; x.beginPath();
+      for (let t = 0; t < 6.283; t += .02) { const px = 150 + 16 * Math.pow(Math.sin(t), 3) * 8, py = 135 - (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * 8; t ? x.lineTo(px, py) : x.moveTo(px, py); }
+      x.fill(); const im = new Image(); im.onload = () => { img = im; buildImage(); }; im.src = oc.toDataURL();
+    }
+
+    // ===== name "ANTARA" made of crystals =====
+    function buildName() {
+      const ow = Math.round(W / 3), oh = Math.round(H * .14 / 3), oc = document.createElement('canvas'); oc.width = ow; oc.height = oh;
+      const x = oc.getContext('2d'), fs = Math.min(oh * .85, ow / 8);
+      x.fillStyle = '#fff'; x.font = '700 ' + fs + 'px Segoe UI,system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      if ('letterSpacing' in x) x.letterSpacing = (fs * .18) + 'px';
+      x.fillText('ANTARA', ow / 2, oh / 2);
+      const d = x.getImageData(0, 0, ow, oh).data, pts = [];
+      for (let y = 0; y < oh; y++)for (let xx = 0; xx < ow; xx++)if (d[(y * ow + xx) * 4 + 3] > 128) pts.push([xx, y]);
+      if (!pts.length) return;
+      const y0 = H * .82;
+      P.forEach(p => {
+        if (!p.nm) return; const q = pts[(Math.random() * pts.length) | 0];
+        p.nx = q[0] * 3 + rnd(-1, 1) * dpr; p.ny = y0 + q[1] * 3 + rnd(-1, 1) * dpr; p.col = 'rgb(175,220,240)';
+      });
+    }
+    buildName();
+
+    // ===== song (plain audio, beats pehle se nikaale hue) =====
+    const audio = new Audio(); audio.src = SONG_SRC; audio.preload = 'auto'; audio.loop = true;
+    let audioBad = false, clk0 = 0, bi = 0, lastST = 0;
+    audio.addEventListener('error', () => { audioBad = true; });
+    function songT() {
+      if (!audioBad && audio.readyState >= 2 && !audio.paused) return audio.currentTime;
+      return audioBad ? (performance.now() - clk0) / 1000 : 0;
+    }
+    function beatTick(t) {
+      if (t < lastST - 1) bi = 0;
+      while (bi < BEATS.length && BEATS[bi] <= t) { if (t - BEATS[bi] < .2) pulse = 1; bi++; }
+      lastST = t;
+    }
+    function setPhase(p, now) {
+      phase = p; phaseStart = now;
+      if (p === 1) { imgMode = true; imgT = now; if (!hasImg) fallbackImage(); }
+    }
+
+    // ===== animation =====
+    function frame(now) {
+      requestAnimationFrame(frame);
+      if (!started) { lastT = now; return; }
+      const dt = Math.min(.04, Math.max(.001, (now - lastT) / 1000)); lastT = now;
+      const st0 = songT();
+      beatTick(st0);
+      const want = st0 >= IMG_AT - MORPH_LEAD ? 1 : st0 >= SPHERE_AT ? 0 : -1;
+      if (want > phase) setPhase(want, now);
+      pulse *= Math.exp(-4.5 * dt); pS += (pulse - pS) * (1 - Math.exp(-16 * dt));
+      ang += (.36 + pS * .6) * dt;
+      fAcc += dt; fN++;
+      if (fN >= 45) { if (fAcc / fN > .024 && act > 3500) act = Math.max(3500, (act * .8) | 0); fAcc = 0; fN = 0; }
+      const SET = imgMode && hasImg;
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(5,6,15,' + (SET ? .5 : .22) + ')'; ctx.fillRect(0, 0, W, H);
+      const PB = SET ? null : HC.map(() => new Path2D());
+      ctx.globalCompositeOperation = SET ? 'source-over' : 'lighter'; ctx.globalAlpha = SET ? 1 : .72 + pS * .28;
+      const cx = W / 2, cy = H * .46, R = Math.min(W, H) * .3 * (1 + pS * .08), T = now * .001, ca = Math.cos(ang), sa = Math.sin(ang), ct = Math.cos(.4), st = Math.sin(.4);
+      const F = phase >= 0 ? SPH : null, lim = SET ? N : Math.min(N, act), ti = (now - imgT) / 1000;
+      const w = phase < 0 ? 1.1 : phase === 0 ? 1.5 + 2.5 * sm((now - phaseStart) / 2000) : 4, w2 = w * w, w2x = 2 * w;
+      for (let i = 0; i < N; i++) {
+        const p = P[i]; let tx, ty;
+        if (!F) {
+          tx = W / 2 + Math.sin(T * p.sp * .6 + p.ph) * W * .42 + Math.cos(T * .3 + p.ph * 3) * W * .04;
+          ty = H / 2 + Math.cos(T * p.sp * .8 + p.ph * 2) * H * .38;
+        } else {
+          let m = 0; if (SET) m = sm((ti - p.dl) / 1.6);
+          const q = F[i], X = q[0] * ca - q[2] * sa, Z = q[0] * sa + q[2] * ca, Y = q[1] * ct - Z * st, Z2 = q[1] * st + Z * ct, s = 1 / (1 - Z2 * .3), wb = 6 * dpr * (1 - m);
+          tx = cx + X * R * s + Math.sin(T * 1.1 + p.ph) * wb; ty = cy + Y * R * s + Math.cos(T * 1.3 + p.ph) * wb;
+          if (m > 0) { tx += ((p.nm ? p.nx : p.ix) - tx) * m; ty += ((p.nm ? p.ny : p.iy) - ty) * m; }
+        }
+        p.vx += (w2 * (tx - p.x) - w2x * p.vx) * dt; p.vy += (w2 * (ty - p.y) - w2x * p.vy) * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.a += dt * (1.2 + pS * 3);
+        if (SET) { const z = p.s * (p.nm ? .95 : .85) * (1 + pS * .2); ctx.fillStyle = p.col; ctx.fillRect(p.x - z, p.y - z, z * 2, z * 2); }
+        else if (i < lim) {
+          const sz = p.s * .9 * (1 + pS * .5), c = Math.cos(p.a) * sz, sn = Math.sin(p.a) * sz, pa = PB[Math.min(7, ((p.hue - 180) / 15) | 0)];
+          pa.moveTo(p.x + 1.5 * sn, p.y - 1.5 * c); pa.lineTo(p.x + c, p.y + sn); pa.lineTo(p.x - 1.5 * sn, p.y + 1.5 * c); pa.lineTo(p.x - c, p.y - sn); pa.closePath();
+        }
+      }
+      if (PB) for (let b = 0; b < 8; b++) { ctx.fillStyle = HC[b]; ctx.fill(PB[b]); }
+      ctx.globalAlpha = 1;
+    }
+    requestAnimationFrame(frame);
+
+    // ===== buttons =====
+    const s1 = document.getElementById('s1'), s2 = document.getElementById('s2');
+    document.getElementById('b1').onclick = () => { s1.classList.add('hide'); s2.classList.remove('hide'); };
+    document.getElementById('b2').onclick = () => {
+      s2.classList.add('hide');
+      clk0 = performance.now(); started = true; setPhase(-1, performance.now());
+      audio.currentTime = 0; audio.play().catch(() => { audioBad = true; });
+    };
+  </script>
+</body>
+
+</html>
